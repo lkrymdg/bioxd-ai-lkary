@@ -1,0 +1,396 @@
+// ==UserScript==
+// @name         Bloxd.io Terminal Console
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @description  终端风格自定义客户端，和截图里的C++控制台同款外观，按U键或点浮动按钮呼出
+// @author       适配版
+// @match        *://bloxd.io/*
+// @match        *://staging.bloxd.io/*
+// @icon         https://cdn-icons-png.flaticon.com/512/2762/2762555.png
+// @grant        none
+// @license      GPLv3
+// ==/UserScript==
+
+(function() {
+    'use strict';
+    // -------------------------- 终端风格基础配置 --------------------------
+    const TERMINAL = {
+        bg: '#0a0a0a',
+        text: '#00ff00',
+        textDim: '#009900',
+        border: '#00ff00',
+        scanline: 'rgba(0, 255, 0, 0.05)',
+        font: 'Consolas, Monaco, monospace',
+        typingSpeed: 50 // 打字机速度，和截图里的slowprint对应
+    };
+    const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+
+    // -------------------------- 核心工具函数：打字机效果（和截图slowprint一致） --------------------------
+    async function slowPrint(element, text, speed = TERMINAL.typingSpeed) {
+        element.textContent = '';
+        for (let i = 0; i < text.length; i++) {
+            element.textContent += text[i];
+            await new Promise(resolve => setTimeout(resolve, speed));
+        }
+    }
+
+    // -------------------------- 1. 创建终端主面板（黑底绿字控制台） --------------------------
+    const terminal = document.createElement('div');
+    Object.assign(terminal.style, {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: isMobile ? '90vw' : '600px',
+        height: isMobile ? '70vh' : '500px',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `2px solid ${TERMINAL.border}`,
+        borderRadius: '4px',
+        fontFamily: TERMINAL.font,
+        fontSize: isMobile ? '12px' : '14px',
+        padding: '15px',
+        boxSizing: 'border-box',
+        zIndex: '10000',
+        overflowY: 'auto',
+        display: 'none',
+        boxShadow: `0 0 20px ${TERMINAL.textDim}, inset 0 0 30px rgba(0,0,0,0.8)`,
+        // 模拟老式终端扫描线效果
+        backgroundImage: `repeating-linear-gradient(0deg, transparent, transparent 2px, ${TERMINAL.scanline} 2px, ${TERMINAL.scanline} 4px)`
+    });
+    document.body.appendChild(terminal);
+
+    // 终端内容容器
+    const termContent = document.createElement('div');
+    terminal.appendChild(termContent);
+
+    // 浮动呼出按钮（手机端友好）
+    const toggleBtn = document.createElement('div');
+    Object.assign(toggleBtn.style, {
+        position: 'fixed',
+        top: isMobile ? '10px' : 'auto',
+        bottom: isMobile ? 'auto' : '20px',
+        right: '10px',
+        width: '40px',
+        height: '40px',
+        borderRadius: '50%',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `2px solid ${TERMINAL.border}`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: '20px',
+        zIndex: '10001',
+        cursor: 'pointer'
+    });
+    toggleBtn.textContent = '>_';
+    document.body.appendChild(toggleBtn);
+
+    // 呼出/隐藏终端
+    function toggleTerminal() {
+        terminal.style.display = terminal.style.display === 'none' ? 'block' : 'none';
+        if (terminal.style.display === 'block') initTerminalUI();
+    }
+    toggleBtn.addEventListener('click', toggleTerminal);
+    document.addEventListener('keydown', e => {
+        if (e.key === 'u' || e.key === 'U') toggleTerminal();
+    });
+
+    // -------------------------- 2. 终端启动界面（和截图里的C++启动流程完全一致） --------------------------
+    async function initTerminalUI() {
+        termContent.innerHTML = '';
+        // 模拟截图里的启动打印
+        await slowPrint(termContent, 'Bloxd.io Terminal Console v1.0\n', 30);
+        await new Promise(r => setTimeout(r, 500));
+        await slowPrint(termContent, 'Game language detected: English\n', TERMINAL.typingSpeed);
+        await slowPrint(termContent, 'Compilation check passed. Initializing...\n', TERMINAL.typingSpeed);
+        await new Promise(r => setTimeout(r, 500));
+        await slowPrint(termContent, '\nPlease choose a gamemode:\n', TERMINAL.typingSpeed);
+        await slowPrint(termContent, '1. Survival\n2. Peaceful\n3. Creative\n4. Spleef\n5. Pirates\n', TERMINAL.typingSpeed);
+        await slowPrint(termContent, '\n> ', TERMINAL.typingSpeed);
+
+        // 模式选择（模拟截图里的if判断逻辑）
+        const inputLine = document.createElement('div');
+        inputLine.style.display = 'flex';
+        inputLine.style.gap = '10px';
+        termContent.appendChild(inputLine);
+
+        const input = document.createElement('input');
+        Object.assign(input.style, {
+            background: 'transparent',
+            border: 'none',
+            color: TERMINAL.text,
+            fontFamily: TERMINAL.font,
+            fontSize: '14px',
+            outline: 'none',
+            flex: '1'
+        });
+        inputLine.appendChild(input);
+        input.focus();
+
+        input.addEventListener('keydown', async e => {
+            if (e.key === 'Enter') {
+                const mode = input.value.trim().toLowerCase();
+                termContent.removeChild(inputLine);
+                await slowPrint(termContent, `\nSystem("cls");\n`, TERMINAL.typingSpeed);
+                await new Promise(r => setTimeout(r, 300));
+                
+                let modeText = '';
+                switch(mode) {
+                    case '1': case 'survival': modeText = 'Your gamemode is Survival.'; break;
+                    case '2': case 'peaceful': modeText = 'Your gamemode is Peaceful.'; break;
+                    case '3': case 'creative': modeText = 'Your gamemode is Creative.'; break;
+                    case '4': case 's': case 'spleef': modeText = 'Your gamemode is Spleef.'; break;
+                    case '5': case 'pir': case 'p': case 'pirates': modeText = 'Your gamemode is Pirates.'; break;
+                    default: modeText = 'Your gamemode is Cubewarfare.';
+                }
+                await slowPrint(termContent, modeText + '\n', TERMINAL.typingSpeed);
+                await new Promise(r => setTimeout(r, 500));
+                await slowPrint(termContent, 'Game started.\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '\n> ', TERMINAL.typingSpeed);
+
+                // 附加功能菜单
+                const cmdInput = document.createElement('input');
+                Object.assign(cmdInput.style, {
+                    background: 'transparent',
+                    border: 'none',
+                    color: TERMINAL.text,
+                    fontFamily: TERMINAL.font,
+                    fontSize: '14px',
+                    outline: 'none',
+                    width: '100%'
+                });
+                termContent.appendChild(cmdInput);
+                cmdInput.focus();
+
+                cmdInput.addEventListener('keydown', async e => {
+                    if (e.key === 'Enter') {
+                        const cmd = cmdInput.value.trim().toLowerCase();
+                        termContent.removeChild(cmdInput);
+                        await handleCommand(cmd);
+                    }
+                });
+            }
+        });
+    }
+
+    // 命令处理（控制台功能菜单）
+    async function handleCommand(cmd) {
+        switch(cmd) {
+            case 'help':
+                await slowPrint(termContent, '\nAvailable commands:\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, ' - help: 显示帮助\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, ' - cps: 显示/隐藏CPS面板\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, ' - crosshair: 修改准星\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, ' - chat: 美化聊天框\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, ' - keyhud: 显示/隐藏按键HUD\n', TERMINAL.typingSpeed);
+                break;
+            case 'cps':
+                cpsToggle();
+                await slowPrint(termContent, `\nCPS panel ${cpsEnabled ? 'enabled' : 'disabled'}\n`, TERMINAL.typingSpeed);
+                break;
+            case 'chat':
+                styleChat();
+                await slowPrint(termContent, '\nChat styled in terminal mode.\n', TERMINAL.typingSpeed);
+                break;
+            case 'keyhud':
+                keyHudToggle();
+                await slowPrint(termContent, `\nKey HUD ${keyHudEnabled ? 'enabled' : 'disabled'}\n`, TERMINAL.typingSpeed);
+                break;
+            default:
+                await slowPrint(termContent, `\nUnknown command: ${cmd}\nType "help" for list.\n`, TERMINAL.typingSpeed);
+        }
+        await slowPrint(termContent, '\n> ', TERMINAL.typingSpeed);
+        const newInput = document.createElement('input');
+        Object.assign(newInput.style, {
+            background: 'transparent',
+            border: 'none',
+            color: TERMINAL.text,
+            fontFamily: TERMINAL.font,
+            fontSize: '14px',
+            outline: 'none',
+            width: '100%'
+        });
+        termContent.appendChild(newInput);
+        newInput.focus();
+    }
+
+    // -------------------------- 3. 终端风格实用功能 --------------------------
+    // 3.1 聊天美化（终端黑底绿字风格）
+    function styleChat() {
+        const chatMessages = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        const msgStyle = {
+            background: TERMINAL.bg,
+            color: TERMINAL.text,
+            padding: '10px',
+            borderRadius: '4px',
+            border: `1px solid ${TERMINAL.border}`,
+            fontFamily: TERMINAL.font,
+            fontSize: isMobile ? '12px' : '14px'
+        };
+        const inputStyle = {
+            background: TERMINAL.bg,
+            color: TERMINAL.text,
+            border: `1px solid ${TERMINAL.border}`,
+            padding: '8px',
+            borderRadius: '4px',
+            fontFamily: TERMINAL.font,
+            outline: 'none'
+        };
+        chatMessages.forEach(el => Object.assign(el.style, msgStyle));
+        if(chatInput) Object.assign(chatInput.style, inputStyle);
+    }
+    setInterval(styleChat, 1000);
+
+    // 3.2 CPS显示（终端小窗口）
+    let cpsEnabled = true;
+    const cpsBox = document.createElement('div');
+    Object.assign(cpsBox.style, {
+        position: 'fixed',
+        top: '10px',
+        right: '10px',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `1px solid ${TERMINAL.border}`,
+        padding: '5px 10px',
+        fontFamily: TERMINAL.font,
+        fontSize: isMobile ? '12px' : '14px',
+        zIndex: '9999',
+        borderRadius: '2px'
+    });
+    cpsBox.innerHTML = 'LMB: 0 | RMB: 0';
+    document.body.appendChild(cpsBox);
+
+    let lmbArr = [], rmbArr = [];
+    document.addEventListener('mousedown', e => {
+        const now = Date.now();
+        if(e.button === 0) lmbArr.push(now);
+        if(e.button === 2) rmbArr.push(now);
+    });
+    setInterval(() => {
+        if(!cpsEnabled) return;
+        const now = Date.now();
+        const oneSec = now - 1000;
+        const lmbCps = lmbArr.filter(t => t >= oneSec).length;
+        const rmbCps = rmbArr.filter(t => t >= oneSec).length;
+        cpsBox.textContent = `LMB: ${lmbCps} | RMB: ${rmbCps}`;
+    }, 200);
+    function cpsToggle() {
+        cpsEnabled = !cpsEnabled;
+        cpsBox.style.display = cpsEnabled ? 'block' : 'none';
+    }
+
+    // 3.3 终端风格按键HUD
+    let keyHudEnabled = true;
+    const keyHud = document.createElement('div');
+    Object.assign(keyHud.style, {
+        position: 'fixed',
+        bottom: isMobile ? '60px' : '20px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        gap: '10px',
+        zIndex: '9998'
+    });
+    const keys = ['W', 'A', 'S', 'D', 'LMB', 'RMB', 'SPACE', 'SHIFT'];
+    keys.forEach(key => {
+        const keyEl = document.createElement('div');
+        Object.assign(keyEl.style, {
+            background: TERMINAL.bg,
+            color: TERMINAL.textDim,
+            border: `1px solid ${TERMINAL.border}`,
+            width: key === 'SPACE' ? '120px' : '40px',
+            height: '40px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontFamily: TERMINAL.font,
+            fontSize: isMobile ? '10px' : '12px',
+            borderRadius: '2px',
+            transition: 'all 0.1s'
+        });
+        keyEl.textContent = key;
+        keyHud.appendChild(keyEl);
+    });
+    document.body.appendChild(keyHud);
+
+    // 按键状态监听
+    const keyElements = keyHud.children;
+    document.addEventListener('keydown', e => {
+        const keyMap = {w:0, a:1, s:2, d:3, ' ':6, Shift:7};
+        if(keyMap.hasOwnProperty(e.key)) keyElements[keyMap[e.key]].style.color = TERMINAL.text;
+    });
+    document.addEventListener('keyup', e => {
+        const keyMap = {w:0, a:1, s:2, d:3, ' ':6, Shift:7};
+        if(keyMap.hasOwnProperty(e.key)) keyElements[keyMap[e.key]].style.color = TERMINAL.textDim;
+    });
+    document.addEventListener('mousedown', e => {
+        if(e.button === 0) keyElements[4].style.color = TERMINAL.text;
+        if(e.button === 2) keyElements[5].style.color = TERMINAL.text;
+    });
+    document.addEventListener('mouseup', e => {
+        if(e.button === 0) keyElements[4].style.color = TERMINAL.textDim;
+        if(e.button === 2) keyElements[5].style.color = TERMINAL.textDim;
+    });
+    function keyHudToggle() {
+        keyHudEnabled = !keyHudEnabled;
+        keyHud.style.display = keyHudEnabled ? 'flex' : 'none';
+    }
+
+    // 3.4 终端风格准星
+    const crosshair = document.createElement('div');
+    Object.assign(crosshair.style, {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: '30px',
+        height: '30px',
+        backgroundImage: 'url(https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png)',
+        backgroundSize: 'contain',
+        backgroundRepeat: 'no-repeat',
+        zIndex: '9997',
+        pointerEvents: 'none'
+    });
+    document.body.appendChild(crosshair);
+
+    // -------------------------- 终端面板拖动（电脑/手机都支持） --------------------------
+    let dragging = false, offsetX, offsetY;
+    terminal.addEventListener('mousedown', e => {
+        if(e.target.tagName !== 'INPUT') {
+            dragging = true;
+            offsetX = e.clientX - terminal.getBoundingClientRect().left;
+            offsetY = e.clientY - terminal.getBoundingClientRect().top;
+        }
+    });
+    document.addEventListener('mousemove', e => {
+        if(dragging) {
+            terminal.style.left = (e.clientX - offsetX) + 'px';
+            terminal.style.top = (e.clientY - offsetY) + 'px';
+            terminal.style.transform = 'none';
+        }
+    });
+    document.addEventListener('mouseup', () => dragging = false);
+
+    // 手机端触摸拖动
+    terminal.addEventListener('touchstart', e => {
+        if(e.target.tagName !== 'INPUT') {
+            dragging = true;
+            const touch = e.touches[0];
+            offsetX = touch.clientX - terminal.getBoundingClientRect().left;
+            offsetY = touch.clientY - terminal.getBoundingClientRect().top;
+        }
+    });
+    document.addEventListener('touchmove', e => {
+        if(dragging) {
+            const touch = e.touches[0];
+            terminal.style.left = (touch.clientX - offsetX) + 'px';
+            terminal.style.top = (touch.clientY - offsetY) + 'px';
+            terminal.style.transform = 'none';
+        }
+    });
+    document.addEventListener('touchend', () => dragging = false);
+
+})();

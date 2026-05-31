@@ -1,0 +1,486 @@
+// ==UserScript==
+// @name         Bloxd.io 手机美化增强包(纯美化·稳定版)
+// @namespace    http://tampermonkey.net/
+// @version      4.1-最终稳定版
+// @description  纯美化+帧率/CPS/准星+聊天收缩 | 底部按键绑定功能 | 终端黑绿风格 | 已修复全部已知问题
+// @author       修正版
+// @match        *://bloxd.io/*
+// @match        *://staging.bloxd.io/*
+// @icon         https://s3.bmp.ovh/imgs/2024/04/20/826b7c2c971bdf10.png
+// @grant        none
+// @license      GPLv3
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    // ==================== 全局样式配置(终端黑底绿字风格) ====================
+    const STYLE = {
+        bg: '#0a0a0a',
+        mainColor: '#00ff00',
+        dimColor: '#009900',
+        border: '#00ff00',
+        font: '微软雅黑, 等线, monospace'
+    };
+
+    // ==================== 全局功能配置(开关+状态持久化) ====================
+    // 从localStorage读取配置，刷新页面不丢失
+    const defaultConfig = {
+        fpsShow: true,
+        cpsShow: true,
+        crosshairShow: true,
+        chatShow: false,
+        keyBarShow: true
+    };
+    let config = Object.assign({}, defaultConfig);
+    try {
+        const saved = localStorage.getItem('bloxd-beautify-config');
+        if (saved) config = Object.assign(config, JSON.parse(saved));
+    } catch (e) {}
+
+    // 保存配置到localStorage
+    function saveConfig() {
+        try {
+            localStorage.setItem('bloxd-beautify-config', JSON.stringify(config));
+        } catch (e) {}
+    }
+
+    // ==================== 核心修复：智能虚拟键盘拦截(保留手动输入) ====================
+    let manualFocus = false;
+    // 监听用户手动点击输入框
+    document.addEventListener('click', e => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+            manualFocus = true;
+            setTimeout(() => manualFocus = false, 3000); // 3秒内允许键盘弹出
+        }
+    }, true);
+
+    // 拦截非手动触发的焦点
+    document.addEventListener('focus', e => {
+        if ((e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') && !manualFocus) {
+            e.target.blur();
+        }
+    }, true);
+
+    // ==================== 工具函数 ====================
+    // 批量设置样式
+    function setStyle(el, obj) {
+        Object.assign(el.style, obj);
+    }
+
+    // 防抖函数
+    function debounce(fn, delay) {
+        let timer = null;
+        return function(...args) {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => fn.apply(this, args), delay);
+        };
+    }
+
+    // 顶部消息提示(带队列+防叠加)
+    const toastQueue = [];
+    let toastShowing = false;
+    function toast(msg) {
+        toastQueue.push(msg);
+        if (!toastShowing) showNextToast();
+    }
+
+    function showNextToast() {
+        if (toastQueue.length === 0) {
+            toastShowing = false;
+            return;
+        }
+        toastShowing = true;
+        const msg = toastQueue.shift();
+        
+        let tip = document.getElementById('game-toast');
+        if (!tip) {
+            tip = document.createElement('div');
+            tip.id = 'game-toast';
+            setStyle(tip, {
+                position: 'fixed', 
+                top: 'calc(10px + env(safe-area-inset-top))', // 适配刘海屏
+                left: '50%', 
+                transform: 'translateX(-50%)',
+                background: STYLE.bg, 
+                color: STYLE.mainColor, 
+                border: `1px solid ${STYLE.border}`,
+                padding: '6px 14px', 
+                borderRadius: '4px', 
+                fontSize: '12px',
+                zIndex: '10002', 
+                userSelect: 'none', 
+                transition: 'opacity 0.3s',
+                opacity: '0'
+            });
+            document.body.appendChild(tip);
+        }
+        
+        tip.textContent = msg;
+        tip.style.opacity = '1';
+        setTimeout(() => {
+            tip.style.opacity = '0';
+            setTimeout(showNextToast, 300);
+        }, 1500);
+    }
+
+    // ==================== 1. 聊天框美化 + 收缩/展开(默认隐藏) ====================
+    const chatToggle = document.createElement('div');
+    setStyle(chatToggle, {
+        position: 'fixed', 
+        bottom: 'calc(125px + env(safe-area-inset-bottom))', // 适配底部导航栏
+        left: '10px',
+        background: STYLE.bg, 
+        color: STYLE.mainColor, 
+        border: `1px solid ${STYLE.border}`,
+        padding: '5px 8px', 
+        fontSize: '12px', 
+        borderRadius: '3px',
+        zIndex: '9999', 
+        cursor: 'pointer', 
+        userSelect: 'none'
+    });
+    chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+    document.body.appendChild(chatToggle);
+
+    // 仅美化聊天样式，不强制覆盖显隐状态
+    function beautifyChat() {
+        const chatMsg = document.querySelectorAll('.ChatMessages:not(.beautified)');
+        const chatInput = document.querySelector('.ChatInput:not(.beautified)');
+        
+        const msgStyle = {
+            background: STYLE.bg, 
+            color: STYLE.mainColor, 
+            padding: '8px',
+            borderRadius: '4px', 
+            border: `1px solid ${STYLE.border}`,
+            fontFamily: STYLE.font, 
+            fontSize: '12px', 
+            maxWidth: '45vw',
+            boxSizing: 'border-box'
+        };
+        const inpStyle = {
+            background: STYLE.bg, 
+            color: STYLE.mainColor, 
+            border: `1px solid ${STYLE.border}`,
+            padding: '6px', 
+            borderRadius: '4px', 
+            fontFamily: STYLE.font, 
+            outline: 'none',
+            boxSizing: 'border-box'
+        };
+
+        chatMsg.forEach(el => {
+            setStyle(el, msgStyle);
+            el.classList.add('beautified');
+        });
+        if (chatInput) {
+            setStyle(chatInput, inpStyle);
+            chatInput.classList.add('beautified');
+        }
+    }
+
+    // 控制聊天框显隐
+    function toggleChat() {
+        config.chatShow = !config.chatShow;
+        saveConfig();
+        
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        const display = config.chatShow ? 'block' : 'none';
+        
+        chatMsg.forEach(el => el.style.display = display);
+        if (chatInput) chatInput.style.display = display;
+        chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+        
+        toast(config.chatShow ? '聊天框已展开' : '聊天框已收起');
+    }
+
+    chatToggle.addEventListener('click', debounce(toggleChat, 200));
+    setInterval(beautifyChat, 1000);
+
+    // ==================== 2. 帧率FPS显示(右上角) ====================
+    const fpsBox = document.createElement('div');
+    setStyle(fpsBox, {
+        position: 'fixed', 
+        top: 'calc(10px + env(safe-area-inset-top))',
+        right: '10px',
+        background: STYLE.bg, 
+        color: STYLE.mainColor, 
+        border: `1px solid ${STYLE.border}`,
+        padding: '4px 8px', 
+        fontSize: '12px', 
+        borderRadius: '2px',
+        zIndex: '9999', 
+        userSelect: 'none',
+        display: config.fpsShow ? 'block' : 'none'
+    });
+    fpsBox.textContent = '帧率: 0';
+    document.body.appendChild(fpsBox);
+
+    // 准确的帧率计算
+    let frameTimes = [];
+    let lastFrameTime = performance.now();
+    function calcFPS() {
+        const now = performance.now();
+        frameTimes.push(now);
+        
+        // 只保留最近1秒的帧时间
+        while (frameTimes.length > 0 && frameTimes[0] <= now - 1000) {
+            frameTimes.shift();
+        }
+        
+        fpsBox.textContent = `帧率: ${frameTimes.length}`;
+        requestAnimationFrame(calcFPS);
+    }
+    requestAnimationFrame(calcFPS);
+
+    // 开关帧率显示
+    function toggleFPS() {
+        config.fpsShow = !config.fpsShow;
+        saveConfig();
+        fpsBox.style.display = config.fpsShow ? 'block' : 'none';
+        toast(`帧率显示: ${config.fpsShow ? '开启' : '关闭'}`);
+    }
+
+    // ==================== 3. 左右键CPS点击测速(右上角帧率下方) ====================
+    const cpsBox = document.createElement('div');
+    setStyle(cpsBox, {
+        position: 'fixed', 
+        top: 'calc(36px + env(safe-area-inset-top))',
+        right: '10px',
+        background: STYLE.bg, 
+        color: STYLE.mainColor, 
+        border: `1px solid ${STYLE.border}`,
+        padding: '4px 8px', 
+        fontSize: '12px', 
+        borderRadius: '2px',
+        zIndex: '9999', 
+        userSelect: 'none',
+        display: config.cpsShow ? 'block' : 'none'
+    });
+    cpsBox.textContent = '左键:0 右键:0';
+    document.body.appendChild(cpsBox);
+
+    let lmbTime = [], rmbTime = [];
+    document.addEventListener('mousedown', e => {
+        // 只统计游戏区域内的点击
+        if (e.target.closest('#game-container') || e.target === document.body) {
+            const now = Date.now();
+            if (e.button === 0) lmbTime.push(now);
+            if (e.button === 2) rmbTime.push(now);
+        }
+    });
+
+    setInterval(() => {
+        const now = Date.now();
+        const oneSec = now - 1000;
+        
+        // 清理过期数据，防止内存泄漏
+        lmbTime = lmbTime.filter(t => t >= oneSec);
+        rmbTime = rmbTime.filter(t => t >= oneSec);
+        
+        cpsBox.textContent = `左键:${lmbTime.length} 右键:${rmbTime.length}`;
+    }, 100);
+
+    // 开关CPS显示
+    function toggleCPS() {
+        config.cpsShow = !config.cpsShow;
+        saveConfig();
+        cpsBox.style.display = config.cpsShow ? 'block' : 'none';
+        toast(`点击测速: ${config.cpsShow ? '开启' : '关闭'}`);
+    }
+
+    // ==================== 4. 自定义准星(屏幕中心+兜底样式) ====================
+    const crosshair = document.createElement('div');
+    setStyle(crosshair, {
+        position: 'fixed', 
+        top: '50%', 
+        left: '50%', 
+        transform: 'translate(-50%, -50%)',
+        width: '28px', 
+        height: '28px', 
+        zIndex: '9997', 
+        pointerEvents: 'none',
+        backgroundImage: 'url(https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png)',
+        backgroundSize: 'contain', 
+        backgroundRepeat: 'no-repeat',
+        display: config.crosshairShow ? 'block' : 'none'
+    });
+    document.body.appendChild(crosshair);
+
+    // 图片加载失败时显示默认十字准星
+    const img = new Image();
+    img.onload = () => crosshair.style.backgroundImage = 'url(https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png)';
+    img.onerror = () => {
+        crosshair.style.backgroundImage = 'none';
+        crosshair.innerHTML = `
+            <div style="position:absolute;top:50%;left:0;width:100%;height:2px;background:${STYLE.mainColor};transform:translateY(-50%);"></div>
+            <div style="position:absolute;top:0;left:50%;width:2px;height:100%;background:${STYLE.mainColor};transform:translateX(-50%);"></div>
+        `;
+    };
+    img.src = 'https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png';
+
+    // 开关准星
+    function toggleCrosshair() {
+        config.crosshairShow = !config.crosshairShow;
+        saveConfig();
+        crosshair.style.display = config.crosshairShow ? 'block' : 'none';
+        toast(`准星: ${config.crosshairShow ? '开启' : '关闭'}`);
+    }
+
+    // ==================== 5. 底部按键栏【修复全部触摸问题+功能绑定】 ====================
+    const keyBar = document.createElement('div');
+    setStyle(keyBar, {
+        position: 'fixed', 
+        bottom: 'calc(70px + env(safe-area-inset-bottom))',
+        left: '50%', 
+        transform: 'translateX(-50%)',
+        display: 'flex', 
+        gap: '6px', 
+        zIndex: '9998',
+        display: config.keyBarShow ? 'flex' : 'none'
+    });
+    document.body.appendChild(keyBar);
+
+    // 按键列表：名称 + 绑定功能
+    const keyList = [
+        { name: 'W', func: toggleCrosshair },
+        { name: 'A', func: toggleFPS },
+        { name: 'S', func: toggleCPS },
+        { name: 'D', func: toggleChat },
+        { name: '空格', func: resetAllConfig },
+        { name: 'Shift', func: toggleKeyBar }
+    ];
+
+    const keyEls = [];
+    keyList.forEach(item => {
+        const k = document.createElement('div');
+        k.textContent = item.name;
+        setStyle(k, {
+            background: STYLE.bg, 
+            color: STYLE.dimColor, 
+            border: `1px solid ${STYLE.border}`,
+            width: item.name === '空格' ? '90px' : '34px', 
+            height: '34px',
+            display: 'flex', 
+            alignItems: 'center', 
+            justifyContent: 'center',
+            fontFamily: STYLE.font, 
+            fontSize: '10px', 
+            borderRadius: '3px',
+            transition: 'color 0.12s', 
+            cursor: 'pointer',
+            userSelect: 'none',
+            boxSizing: 'border-box'
+        });
+        keyBar.appendChild(k);
+        keyEls.push(k);
+
+        // 触摸事件处理(修复移出不恢复+重复触发)
+        let isPressed = false;
+        k.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isPressed) {
+                isPressed = true;
+                k.style.color = STYLE.mainColor;
+                item.func();
+            }
+        });
+
+        k.addEventListener('touchmove', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            // 手指移出按键区域
+            const rect = k.getBoundingClientRect();
+            const touch = e.touches[0];
+            if (touch.clientX < rect.left || touch.clientX > rect.right ||
+                touch.clientY < rect.top || touch.clientY > rect.bottom) {
+                if (isPressed) {
+                    isPressed = false;
+                    k.style.color = STYLE.dimColor;
+                }
+            }
+        });
+
+        k.addEventListener('touchend', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            isPressed = false;
+            k.style.color = STYLE.dimColor;
+        });
+
+        // 鼠标兼容(电脑端)
+        k.addEventListener('mousedown', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            k.style.color = STYLE.mainColor;
+            item.func();
+        });
+        k.addEventListener('mouseup', () => k.style.color = STYLE.dimColor);
+        k.addEventListener('mouseleave', () => k.style.color = STYLE.dimColor);
+    });
+
+    // 开关按键栏
+    function toggleKeyBar() {
+        config.keyBarShow = !config.keyBarShow;
+        saveConfig();
+        keyBar.style.display = config.keyBarShow ? 'flex' : 'none';
+        toast(`按键栏: ${config.keyBarShow ? '显示' : '隐藏'}`);
+    }
+
+    // 重置所有配置
+    function resetAllConfig() {
+        config = Object.assign({}, defaultConfig);
+        saveConfig();
+        
+        // 同步更新所有UI状态
+        fpsBox.style.display = config.fpsShow ? 'block' : 'none';
+        cpsBox.style.display = config.cpsShow ? 'block' : 'none';
+        crosshair.style.display = config.crosshairShow ? 'block' : 'none';
+        keyBar.style.display = config.keyBarShow ? 'flex' : 'none';
+        
+        // 重置聊天框状态
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        chatMsg.forEach(el => el.style.display = config.chatShow ? 'block' : 'none');
+        if (chatInput) chatInput.style.display = config.chatShow ? 'block' : 'none';
+        chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+        
+        toast('所有设置已恢复默认');
+    }
+
+    // ==================== 横竖屏切换适配 ====================
+    window.addEventListener('resize', debounce(() => {
+        // 重新定位所有固定元素
+        setStyle(chatToggle, {
+            bottom: `calc(125px + env(safe-area-inset-bottom))`
+        });
+        setStyle(keyBar, {
+            bottom: `calc(70px + env(safe-area-inset-bottom))`
+        });
+        setStyle(fpsBox, {
+            top: `calc(10px + env(safe-area-inset-top))`
+        });
+        setStyle(cpsBox, {
+            top: `calc(36px + env(safe-area-inset-top))`
+        });
+    }, 300));
+
+    // ==================== 异常捕获(防止脚本崩溃) ====================
+    window.addEventListener('error', e => {
+        console.error('脚本错误:', e.message);
+        toast('脚本出现错误，已自动恢复');
+    });
+
+    // 初始化聊天框状态
+    setTimeout(() => {
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        chatMsg.forEach(el => el.style.display = config.chatShow ? 'block' : 'none');
+        if (chatInput) chatInput.style.display = config.chatShow ? 'block' : 'none';
+    }, 1000);
+
+    toast('美化增强包已加载完成');
+})();

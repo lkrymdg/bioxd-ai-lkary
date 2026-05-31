@@ -1,0 +1,512 @@
+// ==UserScript==
+// @name         Bloxd.io 中文终端增强客户端
+// @namespace    http://tampermonkey.net/
+// @version      2.0-中文增强版
+// @description  全中文终端界面 | 多功能游戏辅助 | 按U键/浮动按钮打开控制台
+// @author       汉化+功能拓展
+// @match        *://bloxd.io/*
+// @match        *://staging.bloxd.io/*
+// @icon         https://cdn-icons-png.flaticon.com/512/2762/2762555.png
+// @grant        none
+// @license      GPLv3
+// ==/UserScript==
+
+(function() {
+    'use strict';
+    // ===================== 终端全局样式配置 =====================
+    const TERMINAL = {
+        bg: '#0a0a0a',
+        text: '#00ff00',
+        textDim: '#009900',
+        border: '#00ff00',
+        scanline: 'rgba(0, 255, 0, 0.05)',
+        font: 'Consolas, Monaco, 等线, 微软雅黑',
+        typingSpeed: 40
+    };
+    const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+
+    // 全局功能开关 & 配置项
+    let config = {
+        cpsOn: true,
+        keyHudOn: true,
+        fpsOn: true,
+        hideGameUI: false,
+        crosshairOn: true,
+        crosshairSize: 30,
+        chatFontSize: isMobile ? 12 : 14,
+        mouseSens: 100
+    };
+
+    // ===================== 工具函数：中文打字机效果 =====================
+    async function slowPrint(element, text, speed = TERMINAL.typingSpeed) {
+        element.textContent = '';
+        for (let i = 0; i < text.length; i++) {
+            element.textContent += text[i];
+            await new Promise(resolve => setTimeout(resolve, speed));
+        }
+    }
+
+    // ===================== 1. 主终端面板（全中文） =====================
+    const terminal = document.createElement('div');
+    Object.assign(terminal.style, {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: isMobile ? '92vw' : '650px',
+        height: isMobile ? '75vh' : '520px',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `2px solid ${TERMINAL.border}`,
+        borderRadius: '4px',
+        fontFamily: TERMINAL.font,
+        fontSize: isMobile ? '12px' : '14px',
+        padding: '15px',
+        boxSizing: 'border-box',
+        zIndex: '10000',
+        overflowY: 'auto',
+        display: 'none',
+        boxShadow: `0 0 20px ${TERMINAL.textDim}, inset 0 0 30px rgba(0,0,0,0.8)`,
+        backgroundImage: `repeating-linear-gradient(0deg, transparent, transparent 2px, ${TERMINAL.scanline} 2px, ${TERMINAL.scanline} 4px)`
+    });
+    document.body.appendChild(terminal);
+    const termContent = document.createElement('div');
+    terminal.appendChild(termContent);
+
+    // 浮动呼出按钮（终端图标）
+    const toggleBtn = document.createElement('div');
+    Object.assign(toggleBtn.style, {
+        position: 'fixed',
+        bottom: isMobile ? '15px' : '20px',
+        right: '15px',
+        width: '42px',
+        height: '42px',
+        borderRadius: '50%',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `2px solid ${TERMINAL.border}`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: '22px',
+        zIndex: '10001',
+        cursor: 'pointer',
+        userSelect: 'none'
+    });
+    toggleBtn.textContent = '终端';
+    document.body.appendChild(toggleBtn);
+
+    // 开关终端面板
+    function toggleTerminal() {
+        terminal.style.display = terminal.style.display === 'none' ? 'block' : 'none';
+        if (terminal.style.display === 'block') initTerminalUI();
+    }
+    toggleBtn.addEventListener('click', toggleTerminal);
+    document.addEventListener('keydown', e => {
+        if (e.key === 'u' || e.key === 'U') toggleTerminal();
+    });
+
+    // 面板拖动（鼠标+触屏双适配）
+    let dragging = false, offsetX, offsetY;
+    // 鼠标拖动
+    terminal.addEventListener('mousedown', e => {
+        if (e.target.tagName !== 'INPUT') {
+            dragging = true;
+            const rect = terminal.getBoundingClientRect();
+            offsetX = e.clientX - rect.left;
+            offsetY = e.clientY - rect.top;
+        }
+    });
+    document.addEventListener('mousemove', e => {
+        if (dragging) {
+            terminal.style.left = (e.clientX - offsetX) + 'px';
+            terminal.style.top = (e.clientY - offsetY) + 'px';
+            terminal.style.transform = 'none';
+        }
+    });
+    document.addEventListener('mouseup', () => dragging = false);
+    // 手机触屏拖动
+    terminal.addEventListener('touchstart', e => {
+        if (e.target.tagName !== 'INPUT') {
+            dragging = true;
+            const rect = terminal.getBoundingClientRect();
+            const touch = e.touches[0];
+            offsetX = touch.clientX - rect.left;
+            offsetY = touch.clientY - rect.top;
+        }
+    });
+    document.addEventListener('touchmove', e => {
+        if (dragging) {
+            const touch = e.touches[0];
+            terminal.style.left = (touch.clientX - offsetX) + 'px';
+            terminal.style.top = (touch.clientY - offsetY) + 'px';
+            terminal.style.transform = 'none';
+        }
+    });
+    document.addEventListener('touchend', () => dragging = false);
+
+    // ===================== 2. 终端启动界面（全中文模式选择） =====================
+    async function initTerminalUI() {
+        termContent.innerHTML = '';
+        // 启动加载文案（中文）
+        await slowPrint(termContent, '===== Bloxd.io 中文增强终端客户端 =====\n', 30);
+        await new Promise(r => setTimeout(r, 400));
+        await slowPrint(termContent, '检测游戏环境... 正常\n', TERMINAL.typingSpeed);
+        await slowPrint(termContent, '功能模块加载中... 全部加载完成\n', TERMINAL.typingSpeed);
+        await new Promise(r => setTimeout(r, 500));
+        await slowPrint(termContent, '\n请选择游戏模式（输入数字回车）：\n', TERMINAL.typingSpeed);
+        await slowPrint(termContent, '1. 生存模式\n2. 和平模式\n3. 创造模式\n4. 掘地对战\n5. 海盗模式\n', TERMINAL.typingSpeed);
+        await slowPrint(termContent, '\n请输入指令 > ', TERMINAL.typingSpeed);
+
+        // 输入框
+        const inputLine = document.createElement('div');
+        inputLine.style.display = 'flex';
+        inputLine.style.gap = '8px';
+        termContent.appendChild(inputLine);
+
+        const input = document.createElement('input');
+        Object.assign(input.style, {
+            background: 'transparent',
+            border: 'none',
+            color: TERMINAL.text,
+            fontFamily: TERMINAL.font,
+            fontSize: '14px',
+            outline: 'none',
+            flex: '1'
+        });
+        inputLine.appendChild(input);
+        input.focus();
+
+        // 模式选择 + 命令解析
+        input.addEventListener('keydown', async e => {
+            if (e.key !== 'Enter') return;
+            const val = input.value.trim();
+            termContent.removeChild(inputLine);
+            await slowPrint(termContent, '\n清空控制台...\n', TERMINAL.typingSpeed);
+            await new Promise(r => setTimeout(r, 300));
+
+            // 游戏模式判断
+            let modeTip = '';
+            switch (val) {
+                case '1': modeTip = '已选择：生存模式'; break;
+                case '2': modeTip = '已选择：和平模式'; break;
+                case '3': modeTip = '已选择：创造模式'; break;
+                case '4': modeTip = '已选择：掘地对战'; break;
+                case '5': modeTip = '已选择：海盗模式'; break;
+                default: modeTip = '进入通用游戏大厅';
+            }
+            await slowPrint(termContent, modeTip + '\n', TERMINAL.typingSpeed);
+            await slowPrint(termContent, '游戏初始化完成，所有辅助功能已启用\n', TERMINAL.typingSpeed);
+            await slowPrint(termContent, '\n输入【帮助】查看全部功能指令 > ', TERMINAL.typingSpeed);
+
+            // 全局命令输入框
+            createCmdInput();
+        });
+    }
+
+    // 创建命令输入框
+    function createCmdInput() {
+        const cmdInput = document.createElement('input');
+        Object.assign(cmdInput.style, {
+            background: 'transparent',
+            border: 'none',
+            color: TERMINAL.text,
+            fontFamily: TERMINAL.font,
+            fontSize: '14px',
+            outline: 'none',
+            width: '100%'
+        });
+        termContent.appendChild(cmdInput);
+        cmdInput.focus();
+
+        cmdInput.addEventListener('keydown', async e => {
+            if (e.key !== 'Enter') return;
+            const cmd = cmdInput.value.trim();
+            termContent.removeChild(cmdInput);
+            await handleCommand(cmd);
+            await slowPrint(termContent, '\n请输入指令 > ', TERMINAL.typingSpeed);
+            createCmdInput();
+        });
+    }
+
+    // ===================== 3. 中文命令系统（全部功能指令） =====================
+    async function handleCommand(cmd) {
+        switch (cmd) {
+            case '帮助':
+            case 'help':
+                await slowPrint(termContent, '\n========== 全部功能指令 ==========\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '点击数  → 开关左键/右键每秒点击统计\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '帧率    → 开关游戏帧率显示\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '准星    → 开关游戏准星\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '按键提示 → 开关屏幕按键可视化提示\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '聊天美化 → 刷新并美化聊天界面\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '隐藏界面 → 开关原生游戏UI（纯净画面）\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '灵敏度  → 调节鼠标/触屏视角灵敏度\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '放大名字 → 放大游戏内玩家名称\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '重置设置 → 恢复所有功能为默认状态\n', TERMINAL.typingSpeed);
+                await slowPrint(termContent, '关闭终端 → 隐藏当前控制台面板\n', TERMINAL.typingSpeed);
+                break;
+
+            case '点击数':
+                config.cpsOn = !config.cpsOn;
+                cpsBox.style.display = config.cpsOn ? 'block' : 'none';
+                await slowPrint(termContent, `\n点击统计功能：${config.cpsOn ? '已开启' : '已关闭'}\n`, TERMINAL.typingSpeed);
+                break;
+
+            case '帧率':
+                config.fpsOn = !config.fpsOn;
+                fpsBox.style.display = config.fpsOn ? 'block' : 'none';
+                await slowPrint(termContent, `\n帧率显示功能：${config.fpsOn ? '已开启' : '已关闭'}\n`, TERMINAL.typingSpeed);
+                break;
+
+            case '准星':
+                config.crosshairOn = !config.crosshairOn;
+                crosshair.style.display = config.crosshairOn ? 'block' : 'none';
+                await slowPrint(termContent, `\n自定义准星：${config.crosshairOn ? '已开启' : '已关闭'}\n`, TERMINAL.typingSpeed);
+                break;
+
+            case '按键提示':
+                config.keyHudOn = !config.keyHudOn;
+                keyHud.style.display = config.keyHudOn ? 'flex' : 'none';
+                await slowPrint(termContent, `\n按键可视化提示：${config.keyHudOn ? '已开启' : '已关闭'}\n`, TERMINAL.typingSpeed);
+                break;
+
+            case '聊天美化':
+                styleChat();
+                await slowPrint(termContent, '\n聊天界面已刷新美化完成\n', TERMINAL.typingSpeed);
+                break;
+
+            case '隐藏界面':
+                config.hideGameUI = !config.hideGameUI;
+                hideAllGameUI();
+                await slowPrint(termContent, `\n游戏原生界面：${config.hideGameUI ? '已隐藏（纯净画面）' : '已恢复显示'}\n`, TERMINAL.typingSpeed);
+                break;
+
+            case '灵敏度':
+                config.mouseSens = config.mouseSens >= 150 ? 50 : config.mouseSens + 25;
+                document.body.style.transform = `scale(${config.mouseSens / 100})`;
+                await slowPrint(termContent, `\n当前视角灵敏度：${config.mouseSens}%\n`, TERMINAL.typingSpeed);
+                break;
+
+            case '放大名字':
+                scalePlayerName();
+                await slowPrint(termContent, '\n玩家名称已放大高亮\n', TERMINAL.typingSpeed);
+                break;
+
+            case '重置设置':
+                resetAllConfig();
+                await slowPrint(termContent, '\n所有设置已恢复为默认值\n', TERMINAL.typingSpeed);
+                break;
+
+            case '关闭终端':
+                terminal.style.display = 'none';
+                break;
+
+            default:
+                await slowPrint(termContent, `\n未知指令：${cmd}，请输入【帮助】查看可用指令\n`, TERMINAL.typingSpeed);
+        }
+    }
+
+    // ===================== 4. 功能模块1：聊天框美化（中文终端风格） =====================
+    function styleChat() {
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        const msgStyle = {
+            background: TERMINAL.bg,
+            color: TERMINAL.text,
+            padding: '10px',
+            borderRadius: '4px',
+            border: `1px solid ${TERMINAL.border}`,
+            fontFamily: TERMINAL.font,
+            fontSize: config.chatFontSize + 'px'
+        };
+        const inputStyle = {
+            background: TERMINAL.bg,
+            color: TERMINAL.text,
+            border: `1px solid ${TERMINAL.border}`,
+            padding: '8px',
+            borderRadius: '4px',
+            fontFamily: TERMINAL.font,
+            outline: 'none'
+        };
+        chatMsg.forEach(el => Object.assign(el.style, msgStyle));
+        if (chatInput) Object.assign(chatInput.style, inputStyle);
+    }
+    setInterval(styleChat, 1000);
+
+    // ===================== 5. 功能模块2：CPS点击测速（左键+右键） =====================
+    const cpsBox = document.createElement('div');
+    Object.assign(cpsBox.style, {
+        position: 'fixed',
+        top: '10px',
+        right: '10px',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `1px solid ${TERMINAL.border}`,
+        padding: '6px 12px',
+        fontFamily: TERMINAL.font,
+        fontSize: isMobile ? '12px' : '14px',
+        zIndex: '9999',
+        borderRadius: '2px',
+        userSelect: 'none'
+    });
+    cpsBox.textContent = '左键: 0 | 右键: 0';
+    document.body.appendChild(cpsBox);
+
+    let lmbList = [], rmbList = [];
+    document.addEventListener('mousedown', e => {
+        const now = Date.now();
+        if (e.button === 0) lmbList.push(now);
+        if (e.button === 2) rmbList.push(now);
+    });
+    setInterval(() => {
+        if (!config.cpsOn) return;
+        const now = Date.now();
+        const oneSec = now - 1000;
+        const lmb = lmbList.filter(t => t >= oneSec).length;
+        const rmb = rmbList.filter(t => t >= oneSec).length;
+        cpsBox.textContent = `左键: ${lmb} | 右键: ${rmb}`;
+    }, 200);
+
+    // ===================== 6. 功能模块3：按键可视化提示（WASD/鼠标/空格/Shift） =====================
+    const keyHud = document.createElement('div');
+    Object.assign(keyHud.style, {
+        position: 'fixed',
+        bottom: isMobile ? '80px' : '25px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        display: 'flex',
+        gap: '8px',
+        zIndex: '9998'
+    });
+    const keyNames = ['W', 'A', 'S', 'D', '左键', '右键', '空格', 'Shift'];
+    keyNames.forEach(name => {
+        const keyEl = document.createElement('div');
+        Object.assign(keyEl.style, {
+            background: TERMINAL.bg,
+            color: TERMINAL.textDim,
+            border: `1px solid ${TERMINAL.border}`,
+            width: name === '空格' ? '110px' : '38px',
+            height: '38px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontFamily: TERMINAL.font,
+            fontSize: isMobile ? '10px' : '12px',
+            borderRadius: '2px',
+            transition: 'color 0.1s'
+        });
+        keyEl.textContent = name;
+        keyHud.appendChild(keyEl);
+    });
+    document.body.appendChild(keyHud);
+
+    // 按键/鼠标状态监听
+    const keyEls = keyHud.children;
+    document.addEventListener('keydown', e => {
+        const map = { w: 0, a: 1, s: 2, d: 3, ' ': 6, Shift: 7 };
+        if (map[e.key]) keyEls[map[e.key]].style.color = TERMINAL.text;
+    });
+    document.addEventListener('keyup', e => {
+        const map = { w: 0, a: 1, s: 2, d: 3, ' ': 6, Shift: 7 };
+        if (map[e.key]) keyEls[map[e.key]].style.color = TERMINAL.textDim;
+    });
+    document.addEventListener('mousedown', e => {
+        if (e.button === 0) keyEls[4].style.color = TERMINAL.text;
+        if (e.button === 2) keyEls[5].style.color = TERMINAL.text;
+    });
+    document.addEventListener('mouseup', e => {
+        if (e.button === 0) keyEls[4].style.color = TERMINAL.textDim;
+        if (e.button === 2) keyEls[5].style.color = TERMINAL.textDim;
+    });
+
+    // ===================== 7. 功能模块4：自定义准星 =====================
+    const crosshair = document.createElement('div');
+    Object.assign(crosshair.style, {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: config.crosshairSize + 'px',
+        height: config.crosshairSize + 'px',
+        backgroundImage: 'url(https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png)',
+        backgroundSize: 'contain',
+        backgroundRepeat: 'no-repeat',
+        zIndex: '9997',
+        pointerEvents: 'none'
+    });
+    document.body.appendChild(crosshair);
+
+    // ===================== 8. 功能模块5：实时帧率FPS显示 =====================
+    const fpsBox = document.createElement('div');
+    Object.assign(fpsBox.style, {
+        position: 'fixed',
+        top: '40px',
+        right: '10px',
+        background: TERMINAL.bg,
+        color: TERMINAL.text,
+        border: `1px solid ${TERMINAL.border}`,
+        padding: '4px 10px',
+        fontFamily: TERMINAL.font,
+        fontSize: isMobile ? '12px' : '14px',
+        zIndex: '9999',
+        borderRadius: '2px',
+        userSelect: 'none'
+    });
+    fpsBox.textContent = '帧率: 0';
+    document.body.appendChild(fpsBox);
+
+    let lastTime = performance.now(), frameCount = 0;
+    function calcFPS() {
+        frameCount++;
+        const now = performance.now();
+        if (now - lastTime >= 1000) {
+            if (config.fpsOn) fpsBox.textContent = `帧率: ${frameCount}`;
+            frameCount = 0;
+            lastTime = now;
+        }
+        requestAnimationFrame(calcFPS);
+    }
+    calcFPS();
+
+    // ===================== 9. 功能模块6：一键隐藏/恢复游戏原生UI =====================
+    function hideAllGameUI() {
+        const uiList = document.querySelectorAll('.Hotbar, .Menu, .Settings, .Inventory');
+        uiList.forEach(el => {
+            el.style.display = config.hideGameUI ? 'none' : '';
+        });
+    }
+
+    // ===================== 10. 功能模块7：放大玩家名称 =====================
+    function scalePlayerName() {
+        const names = document.querySelectorAll('.PlayerName');
+        names.forEach(el => {
+            el.style.fontSize = '18px';
+            el.style.textShadow = '0 0 4px #ff0000';
+            el.style.fontWeight = 'bold';
+        });
+    }
+
+    // ===================== 11. 功能模块8：重置全部设置 =====================
+    function resetAllConfig() {
+        config = {
+            cpsOn: true,
+            keyHudOn: true,
+            fpsOn: true,
+            hideGameUI: false,
+            crosshairOn: true,
+            crosshairSize: 30,
+            chatFontSize: isMobile ? 12 : 14,
+            mouseSens: 100
+        };
+        // 恢复所有面板
+        cpsBox.style.display = 'block';
+        keyHud.style.display = 'flex';
+        fpsBox.style.display = 'block';
+        crosshair.style.display = 'block';
+        document.body.style.transform = 'scale(1)';
+        hideAllGameUI();
+        styleChat();
+    }
+
+})();

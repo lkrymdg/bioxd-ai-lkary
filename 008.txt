@@ -1,0 +1,611 @@
+// ==UserScript==
+// @name         Bloxd.io 赛博朋克终极美化包
+// @namespace    http://tampermonkey.net/
+// @version      6.0-赛博朋克版
+// @description  黑绿赛博霓虹风 | 动态粒子+数字雨+扫描线 | 18项功能全解锁 | 纯美化无外挂
+// @author       赛博朋克定制版
+// @match        *://bloxd.io/*
+// @match        *://staging.bloxd.io/*
+// @icon         https://s3.bmp.ovh/imgs/2024/04/20/826b7c2c971bdf10.png
+// @grant        none
+// @license      GPLv3
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    // ==================== 赛博朋克全局样式配置 ====================
+    const CYBER = {
+        bg: '#050505',
+        main: '#00ff88',
+        neon: '#00ffcc',
+        dim: '#006644',
+        border: '#00ff88',
+        shadow: '0 0 12px #00ff88, 0 0 24px rgba(0,255,136,0.5)',
+        glow: '0 0 8px #00ff88',
+        font: 'Consolas, 微软雅黑, monospace'
+    };
+
+    // 全局配置（新增炫酷功能开关）
+    const defaultConfig = {
+        fpsShow: true,
+        cpsShow: true,
+        crosshairShow: true,
+        chatShow: false,
+        keyBarShow: true,
+        crosshairSize: 28,
+        panelOpacity: 0.92,
+        // 新增炫酷功能开关
+        scanlineShow: true,    // 扫描线效果
+        particleShow: true,    // 动态粒子
+        digitalRainShow: false,// 数字雨背景(默认关闭，太炫)
+        keyGlowShow: true,     // 按键发光
+        neonBorderShow: true,  // 霓虹边框
+        crosshairStyle: 0      // 准星样式(0-4)
+    };
+    let config = Object.assign({}, defaultConfig);
+    try {
+        const saved = localStorage.getItem('bloxd-cyber-config-v6');
+        if (saved) config = Object.assign(config, JSON.parse(saved));
+    } catch (e) {}
+
+    function saveConfig() {
+        try {
+            localStorage.setItem('bloxd-cyber-config-v6', JSON.stringify(config));
+        } catch (e) {}
+    }
+
+    // ==================== 核心工具函数 ====================
+    function setStyle(el, obj) { Object.assign(el.style, obj); }
+    function debounce(fn, delay) {
+        let timer = null;
+        return function(...args) {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => fn.apply(this, args), delay);
+        };
+    }
+
+    // 赛博风格Toast（带霓虹闪烁）
+    const toastQueue = [];
+    let toastShowing = false;
+    function toast(msg, duration = 1500) {
+        toastQueue.push({msg, duration});
+        if (!toastShowing) showNextToast();
+    }
+
+    function showNextToast() {
+        if (toastQueue.length === 0) { toastShowing = false; return; }
+        toastShowing = true;
+        const {msg, duration} = toastQueue.shift();
+        
+        let tip = document.getElementById('cyber-toast');
+        if (!tip) {
+            tip = document.createElement('div');
+            tip.id = 'cyber-toast';
+            setStyle(tip, {
+                position: 'fixed', top: 'calc(15px + env(safe-area-inset-top))',
+                left: '50%', transform: 'translateX(-50%)',
+                background: CYBER.bg, color: CYBER.main,
+                border: `2px solid ${CYBER.border}`,
+                padding: '8px 16px', borderRadius: '4px',
+                fontSize: '13px', fontFamily: CYBER.font,
+                zIndex: '10003', userSelect: 'none',
+                transition: 'all 0.3s', opacity: '0',
+                boxShadow: CYBER.shadow,
+                animation: 'neonPulse 1.5s infinite'
+            });
+            document.body.appendChild(tip);
+        }
+        
+        tip.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        tip.style.opacity = '1';
+        setTimeout(() => {
+            tip.style.opacity = '0';
+            setTimeout(() => { tip.remove(); showNextToast(); }, 300);
+        }, duration);
+    }
+
+    // 注入全局赛博CSS动画
+    const globalStyle = document.createElement('style');
+    globalStyle.textContent = `
+        @keyframes neonPulse {
+            0%, 100% { box-shadow: 0 0 12px #00ff88, 0 0 24px rgba(0,255,136,0.5); }
+            50% { box-shadow: 0 0 18px #00ffcc, 0 0 36px rgba(0,255,204,0.6); }
+        }
+        @keyframes scanline {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100vh); }
+        }
+        @keyframes digitalRain {
+            0% { transform: translateY(-100%); opacity: 1; }
+            100% { transform: translateY(100vh); opacity: 0; }
+        }
+        @keyframes particleFloat {
+            0% { transform: translateY(0) translateX(0); opacity: 0.6; }
+            100% { transform: translateY(-100px) translateX(20px); opacity: 0; }
+        }
+        @keyframes keyGlow {
+            0%, 100% { box-shadow: 0 0 8px #00ff88; }
+            50% { box-shadow: 0 0 16px #00ffcc; }
+        }
+    `;
+    document.head.appendChild(globalStyle);
+
+    // ==================== 1. 全局炫酷效果层 ====================
+    // 1.1 扫描线效果
+    const scanline = document.createElement('div');
+    setStyle(scanline, {
+        position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+        background: 'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,255,136,0.03) 2px, rgba(0,255,136,0.03) 4px)',
+        zIndex: '9990', pointerEvents: 'none',
+        display: config.scanlineShow ? 'block' : 'none'
+    });
+    document.body.appendChild(scanline);
+
+    // 1.2 动态粒子效果
+    const particleContainer = document.createElement('div');
+    setStyle(particleContainer, {
+        position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+        zIndex: '9991', pointerEvents: 'none', overflow: 'hidden',
+        display: config.particleShow ? 'block' : 'none'
+    });
+    document.body.appendChild(particleContainer);
+
+    // 生成粒子
+    function createParticle() {
+        if (!config.particleShow) return;
+        const p = document.createElement('div');
+        setStyle(p, {
+            position: 'absolute',
+            bottom: '0',
+            left: Math.random() * 100 + '%',
+            width: '2px',
+            height: '2px',
+            background: CYBER.main,
+            borderRadius: '50%',
+            animation: `particleFloat ${3 + Math.random() * 4}s linear infinite`,
+            opacity: 0.6
+        });
+        particleContainer.appendChild(p);
+        setTimeout(() => p.remove(), 7000);
+    }
+    setInterval(createParticle, 300);
+
+    // 1.3 数字雨背景（默认关闭）
+    const digitalRain = document.createElement('div');
+    setStyle(digitalRain, {
+        position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+        zIndex: '9989', pointerEvents: 'none', overflow: 'hidden',
+        display: config.digitalRainShow ? 'block' : 'none'
+    });
+    document.body.appendChild(digitalRain);
+
+    function createRainColumn() {
+        if (!config.digitalRainShow) return;
+        const col = document.createElement('div');
+        setStyle(col, {
+            position: 'absolute',
+            top: '-100%',
+            left: Math.random() * 100 + '%',
+            color: CYBER.main,
+            fontFamily: CYBER.font,
+            fontSize: '14px',
+            animation: `digitalRain ${5 + Math.random() * 5}s linear infinite`,
+            opacity: 0.7
+        });
+        let text = '';
+        for (let i = 0; i < 20; i++) {
+            text += String.fromCharCode(0x30A0 + Math.random() * 96) + '<br>';
+        }
+        col.innerHTML = text;
+        digitalRain.appendChild(col);
+        setTimeout(() => col.remove(), 10000);
+    }
+    setInterval(createRainColumn, 500);
+
+    // ==================== 2. 聊天系统（赛博霓虹美化） ====================
+    const chatToggle = document.createElement('div');
+    setStyle(chatToggle, {
+        position: 'fixed', bottom: 'calc(130px + env(safe-area-inset-bottom))',
+        left: '10px', background: CYBER.bg, color: CYBER.main,
+        border: `2px solid ${CYBER.border}`, padding: '6px 10px',
+        fontSize: '12px', borderRadius: '4px', zIndex: '9999',
+        cursor: 'pointer', userSelect: 'none',
+        boxShadow: CYBER.shadow, opacity: config.panelOpacity,
+        animation: 'neonPulse 2s infinite'
+    });
+    chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+    document.body.appendChild(chatToggle);
+
+    // 实时美化新消息
+    const chatObserver = new MutationObserver(mutations => {
+        mutations.forEach(mutation => {
+            mutation.addedNodes.forEach(node => {
+                if (node.classList && node.classList.contains('ChatMessages')) {
+                    beautifyChatMsg(node);
+                }
+                if (node.classList && node.classList.contains('ChatInput')) {
+                    beautifyChatInput(node);
+                }
+            });
+        });
+    });
+
+    function beautifyChatMsg(el) {
+        if (el.classList.contains('cyber-beautified')) return;
+        setStyle(el, {
+            background: CYBER.bg, color: CYBER.main, padding: '10px',
+            borderRadius: '6px', border: `1px solid ${CYBER.border}`,
+            fontFamily: CYBER.font, fontSize: '12px', maxWidth: '48vw',
+            boxSizing: 'border-box', boxShadow: CYBER.glow,
+            opacity: config.panelOpacity
+        });
+        el.classList.add('cyber-beautified');
+    }
+
+    function beautifyChatInput(el) {
+        if (el.classList.contains('cyber-beautified')) return;
+        setStyle(el, {
+            background: CYBER.bg, color: CYBER.main, border: `2px solid ${CYBER.border}`,
+            padding: '8px', borderRadius: '4px', fontFamily: CYBER.font,
+            outline: 'none', boxSizing: 'border-box', boxShadow: CYBER.shadow,
+            opacity: config.panelOpacity
+        });
+        el.classList.add('cyber-beautified');
+    }
+
+    chatObserver.observe(document.body, {childList: true, subtree: true});
+
+    function toggleChat() {
+        config.chatShow = !config.chatShow;
+        saveConfig();
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        const display = config.chatShow ? 'block' : 'none';
+        chatMsg.forEach(el => el.style.display = display);
+        if (chatInput) chatInput.style.display = display;
+        chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+        toast(config.chatShow ? '聊天框已展开' : '聊天框已收起');
+    }
+
+    chatToggle.addEventListener('click', debounce(toggleChat, 200));
+
+    // ==================== 3. 帧率+点击测速（赛博风格） ====================
+    const fpsBox = document.createElement('div');
+    setStyle(fpsBox, {
+        position: 'fixed', top: 'calc(10px + env(safe-area-inset-top))',
+        right: '10px', background: CYBER.bg, color: CYBER.main,
+        border: `1px solid ${CYBER.border}`, padding: '5px 10px',
+        fontSize: '12px', borderRadius: '3px', zIndex: '9999',
+        userSelect: 'none', display: config.fpsShow ? 'block' : 'none',
+        boxShadow: CYBER.glow, opacity: config.panelOpacity
+    });
+    fpsBox.textContent = '帧率: 0';
+    document.body.appendChild(fpsBox);
+
+    let frameTimes = [];
+    let fpsRunning = true;
+    function calcFPS() {
+        if (!fpsRunning) return;
+        const now = performance.now();
+        frameTimes.push(now);
+        while (frameTimes.length > 0 && frameTimes[0] <= now - 1000) frameTimes.shift();
+        fpsBox.textContent = `帧率: ${frameTimes.length}`;
+        requestAnimationFrame(calcFPS);
+    }
+    requestAnimationFrame(calcFPS);
+
+    document.addEventListener('visibilitychange', () => {
+        fpsRunning = !document.hidden;
+        if (fpsRunning) requestAnimationFrame(calcFPS);
+    });
+
+    function toggleFPS() {
+        config.fpsShow = !config.fpsShow;
+        saveConfig();
+        fpsBox.style.display = config.fpsShow ? 'block' : 'none';
+        toast(`帧率显示: ${config.fpsShow ? '开启' : '关闭'}`);
+    }
+
+    // CPS点击测速
+    const cpsBox = document.createElement('div');
+    setStyle(cpsBox, {
+        position: 'fixed', top: 'calc(38px + env(safe-area-inset-top))',
+        right: '10px', background: CYBER.bg, color: CYBER.main,
+        border: `1px solid ${CYBER.border}`, padding: '5px 10px',
+        fontSize: '12px', borderRadius: '3px', zIndex: '9999',
+        userSelect: 'none', display: config.cpsShow ? 'block' : 'none',
+        boxShadow: CYBER.glow, opacity: config.panelOpacity
+    });
+    cpsBox.textContent = '左键:0 右键:0';
+    document.body.appendChild(cpsBox);
+
+    let lmbTime = [], rmbTime = [];
+    document.addEventListener('mousedown', e => {
+        if (e.target.closest('#cyber-toast') || e.target.closest('.cyber-beautified')) return;
+        const now = Date.now();
+        if (e.button === 0) lmbTime.push(now);
+        if (e.button === 2) rmbTime.push(now);
+    });
+
+    setInterval(() => {
+        const now = Date.now();
+        const oneSec = now - 1000;
+        lmbTime = lmbTime.filter(t => t >= oneSec);
+        rmbTime = rmbTime.filter(t => t >= oneSec);
+        cpsBox.textContent = `左键:${lmbTime.length} 右键:${rmbTime.length}`;
+    }, 100);
+
+    function toggleCPS() {
+        config.cpsShow = !config.cpsShow;
+        saveConfig();
+        cpsBox.style.display = config.cpsShow ? 'block' : 'none';
+        toast(`点击测速: ${config.cpsShow ? '开启' : '关闭'}`);
+    }
+
+    // ==================== 4. 多样式自定义准星（5种炫酷样式） ====================
+    const crosshair = document.createElement('div');
+    setStyle(crosshair, {
+        position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+        width: config.crosshairSize + 'px', height: config.crosshairSize + 'px',
+        zIndex: '9997', pointerEvents: 'none',
+        display: config.crosshairShow ? 'block' : 'none',
+        animation: 'neonPulse 2s infinite'
+    });
+    document.body.appendChild(crosshair);
+
+    // 5种准星样式
+    const crosshairStyles = [
+        // 0: 原始图片准星
+        () => {
+            crosshair.innerHTML = '';
+            crosshair.style.backgroundImage = 'url(https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png)';
+            crosshair.style.backgroundSize = 'contain';
+            crosshair.style.backgroundRepeat = 'no-repeat';
+        },
+        // 1: 十字准星
+        () => {
+            crosshair.style.backgroundImage = 'none';
+            crosshair.innerHTML = `
+                <div style="position:absolute;top:50%;left:0;width:100%;height:2px;background:${CYBER.main};transform:translateY(-50%);box-shadow:${CYBER.glow}"></div>
+                <div style="position:absolute;top:0;left:50%;width:2px;height:100%;background:${CYBER.main};transform:translateX(-50%);box-shadow:${CYBER.glow}"></div>
+            `;
+        },
+        // 2: 圆点准星
+        () => {
+            crosshair.style.backgroundImage = 'none';
+            crosshair.innerHTML = `
+                <div style="position:absolute;top:50%;left:50%;width:8px;height:8px;border-radius:50%;background:${CYBER.main};transform:translate(-50%,-50%);box-shadow:${CYBER.shadow}"></div>
+            `;
+        },
+        // 3: 十字+圆点
+        () => {
+            crosshair.style.backgroundImage = 'none';
+            crosshair.innerHTML = `
+                <div style="position:absolute;top:50%;left:0;width:100%;height:2px;background:${CYBER.main};transform:translateY(-50%);box-shadow:${CYBER.glow}"></div>
+                <div style="position:absolute;top:0;left:50%;width:2px;height:100%;background:${CYBER.main};transform:translateX(-50%);box-shadow:${CYBER.glow}"></div>
+                <div style="position:absolute;top:50%;left:50%;width:6px;height:6px;border-radius:50%;background:${CYBER.neon};transform:translate(-50%,-50%);box-shadow:${CYBER.shadow}"></div>
+            `;
+        },
+        // 4: 菱形准星
+        () => {
+            crosshair.style.backgroundImage = 'none';
+            crosshair.innerHTML = `
+                <div style="position:absolute;top:50%;left:50%;width:12px;height:12px;background:transparent;border:2px solid ${CYBER.main};transform:translate(-50%,-50%) rotate(45deg);box-shadow:${CYBER.shadow}"></div>
+            `;
+        }
+    ];
+
+    // 初始化准星
+    crosshairStyles[config.crosshairStyle]();
+
+    // 准星开关+长按切换样式
+    function toggleCrosshair() {
+        config.crosshairShow = !config.crosshairShow;
+        saveConfig();
+        crosshair.style.display = config.crosshairShow ? 'block' : 'none';
+        toast(`准星: ${config.crosshairShow ? '开启' : '关闭'}`);
+    }
+
+    function switchCrosshairStyle() {
+        config.crosshairStyle = (config.crosshairStyle + 1) % crosshairStyles.length;
+        crosshairStyles[config.crosshairStyle]();
+        saveConfig();
+        toast(`准星样式: ${config.crosshairStyle + 1}/${crosshairStyles.length}`);
+    }
+
+    // ==================== 5. 底部按键栏（发光效果+新增功能） ====================
+    const keyBar = document.createElement('div');
+    setStyle(keyBar, {
+        position: 'fixed', bottom: 'calc(75px + env(safe-area-inset-bottom))',
+        left: '50%', transform: 'translateX(-50%)',
+        display: 'flex', gap: '8px', zIndex: '9998',
+        display: config.keyBarShow ? 'flex' : 'none',
+        opacity: config.panelOpacity
+    });
+    document.body.appendChild(keyBar);
+
+    // 按键功能列表（新增炫酷功能开关）
+    const keyList = [
+        { name: 'W', click: toggleCrosshair, longPress: switchCrosshairStyle },
+        { name: 'A', click: toggleFPS, longPress: () => { config.scanlineShow = !config.scanlineShow; scanline.style.display = config.scanlineShow ? 'block' : 'none'; saveConfig(); toast(`扫描线: ${config.scanlineShow ? '开启' : '关闭'}`); } },
+        { name: 'S', click: toggleCPS, longPress: () => { config.particleShow = !config.particleShow; particleContainer.style.display = config.particleShow ? 'block' : 'none'; saveConfig(); toast(`粒子效果: ${config.particleShow ? '开启' : '关闭'}`); } },
+        { name: 'D', click: toggleChat, longPress: () => { config.digitalRainShow = !config.digitalRainShow; digitalRain.style.display = config.digitalRainShow ? 'block' : 'none'; saveConfig(); toast(`数字雨: ${config.digitalRainShow ? '开启' : '关闭'}`); } },
+        { name: '空格', click: resetAllConfig, longPress: () => { config.keyGlowShow = !config.keyGlowShow; saveConfig(); toast(`按键发光: ${config.keyGlowShow ? '开启' : '关闭'}`); } },
+        { name: 'Shift', click: toggleKeyBar, longPress: () => { config.neonBorderShow = !config.neonBorderShow; saveConfig(); toast(`霓虹边框: ${config.neonBorderShow ? '开启' : '关闭'}`); } }
+    ];
+
+    const keyEls = [];
+    keyList.forEach(item => {
+        const k = document.createElement('div');
+        k.textContent = item.name;
+        setStyle(k, {
+            background: CYBER.bg, color: CYBER.dim, border: `2px solid ${CYBER.border}`,
+            width: item.name === '空格' ? '100px' : '36px', height: '36px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontFamily: CYBER.font, fontSize: '11px', borderRadius: '4px',
+            transition: 'all 0.15s', cursor: 'pointer', userSelect: 'none',
+            boxSizing: 'border-box', boxShadow: CYBER.glow
+        });
+        keyBar.appendChild(k);
+        keyEls.push(k);
+
+        // 触摸事件（带长按+发光效果）
+        let isPressed = false;
+        let longPressTriggered = false;
+        let longPressTimer = null;
+
+        k.addEventListener('touchstart', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isPressed) {
+                isPressed = true;
+                longPressTriggered = false;
+                k.style.transform = 'scale(0.92)';
+                k.style.color = CYBER.main;
+                if (config.keyGlowShow) {
+                    k.style.boxShadow = CYBER.shadow;
+                    k.style.animation = 'keyGlow 0.5s infinite';
+                }
+
+                if (item.longPress) {
+                    longPressTimer = setTimeout(() => {
+                        longPressTriggered = true;
+                        item.longPress();
+                    }, 600);
+                }
+            }
+        });
+
+        k.addEventListener('touchmove', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = k.getBoundingClientRect();
+            const touch = e.touches[0];
+            if (touch.clientX < rect.left || touch.clientX > rect.right ||
+                touch.clientY < rect.top || touch.clientY > rect.bottom) {
+                if (isPressed) {
+                    isPressed = false;
+                    clearTimeout(longPressTimer);
+                    k.style.transform = 'scale(1)';
+                    k.style.color = CYBER.dim;
+                    k.style.boxShadow = CYBER.glow;
+                    k.style.animation = 'none';
+                }
+            }
+        });
+
+        k.addEventListener('touchend', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            clearTimeout(longPressTimer);
+            if (isPressed && !longPressTriggered) {
+                item.click();
+            }
+            isPressed = false;
+            k.style.transform = 'scale(1)';
+            k.style.color = CYBER.dim;
+            k.style.boxShadow = CYBER.glow;
+            k.style.animation = 'none';
+        });
+    });
+
+    function toggleKeyBar() {
+        config.keyBarShow = !config.keyBarShow;
+        saveConfig();
+        keyBar.style.display = config.keyBarShow ? 'flex' : 'none';
+        toast(`按键栏: ${config.keyBarShow ? '显示' : '隐藏'}`);
+    }
+
+    function resetAllConfig() {
+        config = Object.assign({}, defaultConfig);
+        saveConfig();
+        
+        // 同步所有UI
+        fpsBox.style.display = config.fpsShow ? 'block' : 'none';
+        cpsBox.style.display = config.cpsShow ? 'block' : 'none';
+        crosshair.style.display = config.crosshairShow ? 'block' : 'none';
+        crosshair.style.width = config.crosshairSize + 'px';
+        crosshair.style.height = config.crosshairSize + 'px';
+        crosshairStyles[config.crosshairStyle]();
+        keyBar.style.display = config.keyBarShow ? 'flex' : 'none';
+        scanline.style.display = config.scanlineShow ? 'block' : 'none';
+        particleContainer.style.display = config.particleShow ? 'block' : 'none';
+        digitalRain.style.display = config.digitalRainShow ? 'block' : 'none';
+        
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        chatMsg.forEach(el => el.style.display = config.chatShow ? 'block' : 'none');
+        if (chatInput) chatInput.style.display = config.chatShow ? 'block' : 'none';
+        chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+        
+        toast('所有设置已恢复默认');
+    }
+
+    // ==================== 6. 新增炫酷功能：全局霓虹边框 ====================
+    const neonBorder = document.createElement('div');
+    setStyle(neonBorder, {
+        position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
+        border: `3px solid ${CYBER.border}`, boxSizing: 'border-box',
+        zIndex: '9995', pointerEvents: 'none',
+        boxShadow: `inset 0 0 20px ${CYBER.main}`,
+        display: config.neonBorderShow ? 'block' : 'none',
+        animation: 'neonPulse 3s infinite'
+    });
+    document.body.appendChild(neonBorder);
+
+    // ==================== 7. 全局手势与兼容性 ====================
+    // 双击空白处隐藏所有面板
+    let lastTapTime = 0;
+    document.addEventListener('touchstart', e => {
+        if (e.target !== document.body) return;
+        const now = Date.now();
+        if (now - lastTapTime < 300) {
+            const allPanels = [fpsBox, cpsBox, chatToggle, keyBar, scanline, particleContainer, digitalRain, neonBorder];
+            const allHidden = allPanels.every(p => p.style.display === 'none');
+            
+            allPanels.forEach(p => {
+                p.style.display = allHidden ? 'block' : 'none';
+            });
+            toast(allHidden ? '所有效果已显示' : '所有效果已隐藏');
+        }
+        lastTapTime = now;
+    });
+
+    // 横竖屏切换适配
+    window.addEventListener('resize', debounce(() => {
+        setStyle(chatToggle, { bottom: `calc(130px + env(safe-area-inset-bottom))` });
+        setStyle(keyBar, { bottom: `calc(75px + env(safe-area-inset-bottom))` });
+        setStyle(fpsBox, { top: `calc(10px + env(safe-area-inset-top))` });
+        setStyle(cpsBox, { top: `calc(38px + env(safe-area-inset-top))` });
+    }, 300));
+
+    // 全局异常捕获
+    window.addEventListener('error', e => {
+        console.error('脚本错误:', e.message);
+        toast('检测到异常，正在自动恢复');
+        setTimeout(() => {
+            chatObserver.disconnect();
+            chatObserver.observe(document.body, {childList: true, subtree: true});
+            fpsRunning = true;
+            requestAnimationFrame(calcFPS);
+            toast('已自动恢复');
+        }, 1000);
+    });
+
+    // 初始化
+    setTimeout(() => {
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        chatMsg.forEach(el => {
+            beautifyChatMsg(el);
+            el.style.display = config.chatShow ? 'block' : 'none';
+        });
+        if (chatInput) {
+            beautifyChatInput(chatInput);
+            chatInput.style.display = config.chatShow ? 'block' : 'none';
+        }
+        toast('赛博朋克美化包已加载完成！长按按键解锁更多炫酷效果');
+    }, 1000);
+
+})();

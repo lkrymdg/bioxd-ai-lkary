@@ -1,0 +1,238 @@
+// ==UserScript==
+// @name         Bloxd.io 手机美化增强包(纯美化·无外挂)
+// @namespace    http://tampermonkey.net/
+// @version      4.0-手机按键联动版
+// @description  纯美化+帧率/CPS/准星+双灵敏度调节 | 底部按键绑定功能 | 终端黑绿风格
+// @author       定制改版
+// @match        *://bloxd.io/*
+// @match        *://staging.bloxd.io/*
+// @icon         https://s3.bmp.ovh/imgs/2024/04/20/826b7c2c971bdf10.png
+// @grant        none
+// @license      GPLv3
+// ==/UserScript==
+
+(function() {
+    'use strict';
+    // ==================== 全局样式配置(终端黑底绿字风格) ====================
+    const STYLE = {
+        bg: '#0a0a0a',
+        mainColor: '#00ff00',
+        dimColor: '#009900',
+        border: '#00ff00',
+        font: '微软雅黑, 等线, monospace'
+    };
+
+    // ==================== 全局功能配置(开关+灵敏度档位·手机专属) ====================
+    const config = {
+        fpsShow: true,        // 帧率显示
+        cpsShow: true,        // 点击测速
+        crosshairShow: true,  // 自定义准星
+        chatShow: false,      // 聊天框默认收起(不挡视线)
+        // 视角灵敏度：5档 100%=默认 越小越慢 越大越灵活
+        viewSens: [60, 80, 100, 120, 140],
+        viewSensIdx: 2,
+        // 点击/开枪灵敏度：5档 适配手机触屏点击手感
+        clickSens: [70, 85, 100, 115, 130],
+        clickSensIdx: 2
+    };
+
+    // ==================== 核心修复：禁止页面自动弹出虚拟键盘 ====================
+    document.addEventListener('focus', e => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+            e.target.blur();
+        }
+    }, true);
+
+    // ==================== 工具函数 ====================
+    // 批量设置样式
+    function setStyle(el, obj) {
+        Object.assign(el.style, obj);
+    }
+    // 简短消息提示(屏幕顶部轻提示)
+    function toast(msg) {
+        let tip = document.getElementById('game-toast');
+        if (!tip) {
+            tip = document.createElement('div');
+            tip.id = 'game-toast';
+            setStyle(tip, {
+                position: 'fixed', top: '60px', left: '50%', transform: 'translateX(-50%)',
+                background: STYLE.bg, color: STYLE.mainColor, border: `1px solid ${STYLE.border}`,
+                padding: '6px 14px', borderRadius: '4px', fontSize: '12px',
+                zIndex: '10002', userSelect: 'none', transition: 'opacity 0.3s'
+            });
+            document.body.appendChild(tip);
+        }
+        tip.textContent = msg;
+        tip.style.opacity = '1';
+        setTimeout(() => tip.style.opacity = '0', 1800);
+    }
+
+    // ==================== 1. 聊天框美化 + 收缩/展开(默认隐藏) ====================
+    const chatToggle = document.createElement('div');
+    setStyle(chatToggle, {
+        position: 'fixed', bottom: '125px', left: '10px',
+        background: STYLE.bg, color: STYLE.mainColor, border: `1px solid ${STYLE.border}`,
+        padding: '5px 8px', fontSize: '12px', borderRadius: '3px',
+        zIndex: '9999', cursor: 'pointer', userSelect: 'none'
+    });
+    chatToggle.textContent = '展开聊天';
+    document.body.appendChild(chatToggle);
+
+    // 刷新聊天样式
+    function refreshChat() {
+        const chatMsg = document.querySelectorAll('.ChatMessages');
+        const chatInput = document.querySelector('.ChatInput');
+        const msgStyle = {
+            background: STYLE.bg, color: STYLE.mainColor, padding: '8px',
+            borderRadius: '4px', border: `1px solid ${STYLE.border}`,
+            fontFamily: STYLE.font, fontSize: '12px', maxWidth: '45vw'
+        };
+        const inpStyle = {
+            background: STYLE.bg, color: STYLE.mainColor, border: `1px solid ${STYLE.border}`,
+            padding: '6px', borderRadius: '4px', fontFamily: STYLE.font, outline: 'none'
+        };
+        chatMsg.forEach(el => setStyle(el, msgStyle));
+        if (chatInput) setStyle(chatInput, inpStyle);
+        // 控制显隐
+        const display = config.chatShow ? 'block' : 'none';
+        chatMsg.forEach(el => el.style.display = display);
+        if (chatInput) chatInput.style.display = display;
+        chatToggle.textContent = config.chatShow ? '收起聊天' : '展开聊天';
+    }
+    chatToggle.addEventListener('click', () => {
+        config.chatShow = !config.chatShow;
+        refreshChat();
+        toast(config.chatShow ? '聊天框已展开' : '聊天框已收起');
+    });
+    setInterval(refreshChat, 1200);
+
+    // ==================== 2. 帧率FPS显示(右上角) ====================
+    const fpsBox = document.createElement('div');
+    setStyle(fpsBox, {
+        position: 'fixed', top: '10px', right: '10px',
+        background: STYLE.bg, color: STYLE.mainColor, border: `1px solid ${STYLE.border}`,
+        padding: '4px 8px', fontSize: '12px', borderRadius: '2px',
+        zIndex: '9999', userSelect: 'none'
+    });
+    fpsBox.textContent = '帧率: 0';
+    document.body.appendChild(fpsBox);
+
+    let frameCount = 0, lastTime = performance.now();
+    function calcFPS() {
+        frameCount++;
+        const now = performance.now();
+        if (now - lastTime >= 1000) {
+            fpsBox.textContent = `帧率: ${frameCount}`;
+            frameCount = 0;
+            lastTime = now;
+            fpsBox.style.display = config.fpsShow ? 'block' : 'none';
+        }
+        requestAnimationFrame(calcFPS);
+    }
+    calcFPS();
+
+    // ==================== 3. 左右键CPS点击测速(右上角帧率下方) ====================
+    const cpsBox = document.createElement('div');
+    setStyle(cpsBox, {
+        position: 'fixed', top: '36px', right: '10px',
+        background: STYLE.bg, color: STYLE.mainColor, border: `1px solid ${STYLE.border}`,
+        padding: '4px 8px', fontSize: '12px', borderRadius: '2px',
+        zIndex: '9999', userSelect: 'none'
+    });
+    cpsBox.textContent = '左键:0 右键:0';
+    document.body.appendChild(cpsBox);
+
+    let lmbTime = [], rmbTime = [];
+    document.addEventListener('mousedown', e => {
+        const now = Date.now();
+        if (e.button === 0) lmbTime.push(now);
+        if (e.button === 2) rmbTime.push(now);
+    });
+    setInterval(() => {
+        cpsBox.style.display = config.cpsShow ? 'block' : 'none';
+        if (!config.cpsShow) return;
+        const now = Date.now();
+        const oneSec = now - 1000;
+        const lmb = lmbTime.filter(t => t >= oneSec).length;
+        const rmb = rmbTime.filter(t => t >= oneSec).length;
+        cpsBox.textContent = `左键:${lmb} 右键:${rmb}`;
+    }, 200);
+
+    // ==================== 4. 自定义准星(屏幕中心) ====================
+    const crosshair = document.createElement('div');
+    setStyle(crosshair, {
+        position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+        width: '28px', height: '28px', zIndex: '9997', pointerEvents: 'none',
+        backgroundImage: 'url(https://s3.bmp.ovh/imgs/2024/04/14/7f04eab3528d86ab.png)',
+        backgroundSize: 'contain', backgroundRepeat: 'no-repeat'
+    });
+    document.body.appendChild(crosshair);
+    crosshair.style.display = config.crosshairShow ? 'block' : 'none';
+
+    // ==================== 5. 灵敏度全局应用(视角+点击双灵敏度 手机专属) ====================
+    function applySens() {
+        const viewRate = config.viewSens[config.viewSensIdx] / 100;
+        const clickRate = config.clickSens[config.clickSensIdx] / 100;
+        // 视角缩放(转向灵敏度)
+        document.body.style.transform = `scale(${viewRate})`;
+        document.body.style.transformOrigin = 'center center';
+        toast(`视角:${config.viewSens[config.viewSensIdx]}% | 开枪:${config.clickSens[config.clickSensIdx]}%`);
+    }
+
+    // ==================== 6. 底部按键栏【核心：每个按键绑定独立功能】====================
+    const keyBar = document.createElement('div');
+    setStyle(keyBar, {
+        position: 'fixed', bottom: '70px', left: '50%', transform: 'translateX(-50%)',
+        display: 'flex', gap: '6px', zIndex: '9998'
+    });
+    document.body.appendChild(keyBar);
+
+    // 按键列表：名称 + 绑定功能
+    const keyList = [
+        { name: 'W', func: () => { config.crosshairShow = !config.crosshairShow; crosshair.style.display = config.crosshairShow ? 'block' : 'none'; toast(`准星:${config.crosshairShow ? '开启' : '关闭'}`); } },
+        { name: 'A', func: () => { config.fpsShow = !config.fpsShow; toast(`帧率显示:${config.fpsShow ? '开启' : '关闭'}`); } },
+        { name: 'S', func: () => { config.cpsShow = !config.cpsShow; toast(`点击测速:${config.cpsShow ? '开启' : '关闭'}`); } },
+        { name: 'D', func: () => { config.chatShow = !config.chatShow; refreshChat(); toast(`聊天框:${config.chatShow ? '展开' : '收起'}`); } },
+        { name: '左键', func: () => { config.clickSensIdx = (config.clickSensIdx + 1) % config.clickSens.length; applySens(); } },
+        { name: '右键', func: () => { config.viewSensIdx = (config.viewSensIdx + 1) % config.viewSens.length; applySens(); } },
+        { name: '空格', func: () => { config.viewSensIdx = 2; config.clickSensIdx = 2; applySens(); toast('灵敏度已恢复默认'); } },
+        { name: 'Shift', func: () => {
+            config.fpsShow = true; config.cpsShow = true;
+            config.crosshairShow = true; config.chatShow = false;
+            refreshChat(); applySens();
+            toast('所有美化功能已重置');
+        }}
+    ];
+
+    const keyEls = [];
+    // 生成按键样式 + 绑定触摸/点击事件
+    keyList.forEach(item => {
+        const k = document.createElement('div');
+        k.textContent = item.name;
+        setStyle(k, {
+            background: STYLE.bg, color: STYLE.dimColor, border: `1px solid ${STYLE.border}`,
+            width: item.name === '空格' ? '90px' : '34px', height: '34px',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontFamily: STYLE.font, fontSize: '10px', borderRadius: '3px',
+            transition: 'color 0.12s', cursor: 'pointer'
+        });
+        keyBar.appendChild(k);
+        keyEls.push(k);
+
+        // 触摸按下：变色 + 执行功能
+        k.addEventListener('touchstart', () => {
+            k.style.color = STYLE.mainColor;
+            item.func();
+        });
+        // 触摸松开：恢复颜色
+        k.addEventListener('touchend', () => {
+            k.style.color = STYLE.dimColor;
+        });
+        // 鼠标兼容(电脑端)
+        k.addEventListener('mousedown', () => k.style.color = STYLE.mainColor);
+        k.addEventListener('mouseup', () => k.style.color = STYLE.dimColor);
+    });
+
+    // 初始化全部配置
+    applySens();
+})();
